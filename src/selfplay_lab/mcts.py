@@ -152,11 +152,15 @@ def search(
         if terminal_ply_value is None:
             leaf_legal = domain.legal_actions(leaf_state)
             if not leaf_legal:
-                raise ActionSpaceError("search reached a state with no legal actions mid-tree")
-            leaf_encoded = domain.encode(leaf_state)
-            leaf_priors_tensor, leaf_value = net_predict(leaf_encoded)
-            leaf_priors = _flat_priors(leaf_priors_tensor)
-            _expand(node, domain, leaf_encoded, leaf_priors, n_actions, leaf_legal, 0.0, 0.0, rng)
+                # A non-terminal state with no legal moves is a draw (full board
+                # in Connect Four, or any domain that ends without a winner).
+                # That is a legitimate value of 0, not a search failure.
+                leaf_value = 0.0
+            else:
+                leaf_encoded = domain.encode(leaf_state)
+                leaf_priors_tensor, leaf_value = net_predict(leaf_encoded)
+                leaf_priors = _flat_priors(leaf_priors_tensor)
+                _expand(node, domain, leaf_encoded, leaf_priors, n_actions, leaf_legal, 0.0, 0.0, rng)
         else:
             leaf_value = terminal_ply_value
 

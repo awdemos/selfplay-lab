@@ -17,6 +17,9 @@ packages = ["src/selfplay_lab"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = [
+    "slow: takes longer than a second; deselect with '-m \"not slow\"'",
+]
 
 [tool.ruff]
 line-length = 100

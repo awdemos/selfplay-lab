@@ -81,6 +81,51 @@ def test_empty_legal_actions_raises() -> None:
         search(_TinyDomain(legal=frozenset()), object(), _flat([1.0, 1.0, 1.0]), simulations=4)
 
 
+class _DrawsAtDepth:
+    """Two plies deep, then a full board with no legal moves and no terminal flag.
+
+    Models any domain that ends without reporting a winner: the search must read
+    that as a draw (0.0) rather than treating it as a failure.
+    """
+
+    def name(self) -> str:
+        return "draws"
+
+    def observation_shape(self) -> tuple[int, ...]:
+        return (2,)
+
+    def action_space(self) -> int:
+        return 2
+
+    def legal_actions(self, state: object) -> frozenset[int]:
+        assert isinstance(state, int)
+        return frozenset() if state >= 2 else frozenset({0, 1})
+
+    def step(self, state: object, action: int) -> tuple[object, float, bool]:
+        assert isinstance(state, int)
+        return (state + 1, 0.0, False)  # never terminal, but runs out of moves
+
+    def encode(self, state: object) -> torch.Tensor:
+        return torch.zeros(1, 2)
+
+    def to_play(self, state: object) -> int:
+        return 1
+
+
+def test_mid_tree_dead_end_is_a_draw_not_an_error() -> None:
+    """A full board reached during rollout evaluates to 0.0, not an exception."""
+    result = search(
+        _DrawsAtDepth(),
+        0,
+        _flat([1.0, 1.0]),
+        simulations=6,
+        dirichlet_eps=0.0,
+        rng=np.random.default_rng(0),
+    )
+    assert result.value == pytest.approx(0.0)
+    assert float(result.action_probs.sum()) == pytest.approx(1.0)
+
+
 def test_value_is_reported_for_root_player() -> None:
     result = search(_TinyDomain(), object(), _flat([1.0, 1.0, 1.0]), simulations=4, rng=np.random.default_rng(0))
     # step returns +1.0 for the mover; root is the mover, so value is +1.
