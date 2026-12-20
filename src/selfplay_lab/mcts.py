@@ -61,6 +61,21 @@ class MCTSResult:
     root: Node
 
 
+def _flat_priors(priors_tensor: torch.Tensor) -> list[float]:
+    """Flatten a predictor's policy output to one float per action.
+
+    A predictor may hand back ``(1, A)`` for a single observation or ``(A,)``
+    for an already-flat vector. Both are legal, so collapse any leading
+    singleton dims rather than assuming a rank.
+    """
+    flat = priors_tensor.detach().cpu()
+    while flat.dim() > 1 and flat.shape[0] == 1:
+        flat = flat.squeeze(0)
+    if flat.dim() != 1:
+        raise ValueError(f"policy output must be flat or batch-1, got shape {tuple(flat.shape)}")
+    return [float(v) for v in flat.tolist()]
+
+
 def _select(child: Node, total_parent_visits: int, c_puct: float) -> float:
     """PUCT score: Q plus the exploration bonus scaled by prior and visits."""
     exploration = c_puct * child.prior * _MATH_SQRT(total_parent_visits) / (1 + child.visit_count)
@@ -102,7 +117,7 @@ def search(
 
     encoded = domain.encode(state)
     priors_tensor, root_value = net_predict(encoded)
-    priors = priors_tensor.detach().cpu().tolist()
+    priors = _flat_priors(priors_tensor)
 
     _expand(root, domain, encoded, priors, n_actions, legal, dirichlet_alpha, dirichlet_eps, rng)
     # Seed the root so the exploration denominator is never zero on iteration 0.
@@ -140,7 +155,7 @@ def search(
                 raise ActionSpaceError("search reached a state with no legal actions mid-tree")
             leaf_encoded = domain.encode(leaf_state)
             leaf_priors_tensor, leaf_value = net_predict(leaf_encoded)
-            leaf_priors = leaf_priors_tensor.detach().cpu().tolist()
+            leaf_priors = _flat_priors(leaf_priors_tensor)
             _expand(node, domain, leaf_encoded, leaf_priors, n_actions, leaf_legal, 0.0, 0.0, rng)
         else:
             leaf_value = terminal_ply_value
