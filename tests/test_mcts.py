@@ -61,9 +61,20 @@ def test_search_returns_normalized_probs() -> None:
 
 
 def test_search_never_returns_prob_for_illegal_action() -> None:
-    """Review Focus #1: masked actions must stay at exactly zero."""
+    """Review Focus #1: masked actions must stay at exactly zero.
+
+    The prior deliberately favors the illegal action, so this fails if the mask
+    is dropped: without masking, the illegal column would take most of the mass.
+    """
     domain = _TinyDomain(legal=frozenset({0, 2}))
-    result = search(domain, object(), _flat([1.0, 1.0, 1.0]), simulations=16, rng=np.random.default_rng(0))
+    result = search(
+        domain,
+        object(),
+        _flat([0.01, 100.0, 0.01]),
+        simulations=16,
+        dirichlet_eps=0.0,
+        rng=np.random.default_rng(0),
+    )
     assert result.action_probs[1].item() == 0.0
     assert result.action_probs[0].item() > 0.0
     assert result.action_probs[2].item() > 0.0
@@ -147,6 +158,20 @@ def test_more_simulations_shifts_probability_toward_better_prior() -> None:
     # the estimate, so both land near 0.5 and the deeper run is closer.
     assert abs(many.action_probs[2].item() - 0.5) < abs(few.action_probs[2].item() - 0.5) + 1e-9
     assert 0.0 < many.action_probs[0].item() < 1.0
+
+
+def test_search_never_expands_illegal_children() -> None:
+    """The mask is defense in depth; expansion is the actual guarantee.
+
+    Without this, dropping the legal set from ``_expand`` still yields zero
+    probability for illegal actions (the final mask hides it), so a real
+    illegal-move bug in tree growth would pass unnoticed.
+    """
+    domain = _TinyDomain(legal=frozenset({0, 2}))
+    result = search(
+        domain, object(), _flat([0.01, 100.0, 0.01]), simulations=16, rng=np.random.default_rng(0)
+    )
+    assert sorted(result.root.children.keys()) == [0, 2]
 
 
 def test_visited_counts_sum_to_simulations() -> None:

@@ -7,15 +7,14 @@ reward sign were wrong, the trained net would land at or below chance.
 
 from __future__ import annotations
 
-import torch
-
 import pytest
+import torch
 
 from selfplay_lab.games import ConnectFour
 from selfplay_lab.model import ResNet
 from selfplay_lab.train import TrainConfig, self_play
 
-GAMES = int(24)
+GAMES = 24
 
 
 def _play_games(net: ResNet, games: int, seed: int) -> tuple[int, int, int]:
@@ -49,7 +48,7 @@ def _play_games(net: ResNet, games: int, seed: int) -> tuple[int, int, int]:
                     choice = int(torch.multinomial(masked / masked.sum(), 1, generator=generator).item())
             else:
                 choice = legal[int(torch.randint(len(legal), (1,), generator=generator).item())]
-            state, _reward, terminal = game.step(state, choice)
+            state, _reward, _was_terminal = game.step(state, choice)
 
         winner = game.winners(state)
         if winner == 0:

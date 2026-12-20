@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import torch
-
 import pytest
 
 from selfplay_lab.domain import Domain
@@ -24,7 +22,6 @@ def test_initial_state_is_empty_and_player_one_to_move() -> None:
 def test_encode_shape_and_plates() -> None:
     game = ConnectFour()
     state = game.initial_state()
-    board = torch.zeros(2, 6, 7)
     # player 1 drops in column 0
     state, _, _ = game.step(state, 0)
     encoded = game.encode(state)
@@ -141,7 +138,7 @@ def test_full_board_is_terminal() -> None:
         if not legal:
             seen_terminal = True
             break
-        state, _, _ = game.step(state, sorted(legal)[0])
+        state, _, _ = game.step(state, min(legal))
     assert seen_terminal
 
 
