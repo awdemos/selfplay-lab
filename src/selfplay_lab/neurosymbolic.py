@@ -1,11 +1,14 @@
 """Neurosymbolic reasoning behind one protocol, with two implementations.
 
-``scallopy`` is a local PyO3 build at ``/var/home/a/code/scallop/etc/scallopy``.
-It is optional: this module imports it lazily and only inside ``__init__``, so a
-machine without it still gets a working reasoner instead of an ImportError at
-import time.
+``scallopy`` is an optional PyO3 binding for differentiable logical reasoning.
+This module imports it lazily and only inside ``__init__``, so a machine without
+it still gets a working reasoner instead of an ImportError at import time.
 
-The scallopy calls used here are the ones verified against that source tree:
+Set ``SELFPLAY_SCALLOPY_PATH`` to the directory holding your scallopy build, or
+pass ``scallopy_path=`` explicitly. With neither, the pure-PyTorch reasoner is
+used. Nothing here assumes a particular checkout location.
+
+The scallopy calls used here are the ones verified against that source:
 ``ScallopContext()``, ``add_relation``, ``add_facts``, ``add_rule``, ``run``,
 ``relation``. Nothing else is assumed.
 """
@@ -13,6 +16,7 @@ The scallopy calls used here are the ones verified against that source tree:
 from __future__ import annotations
 
 import importlib
+import os
 import sys
 from typing import Protocol, runtime_checkable
 
@@ -20,7 +24,12 @@ import torch
 
 __all__ = ["Reasoner", "ScallopReasoner", "ScallopUnavailable", "TorchReasoner", "make_reasoner"]
 
-_SCALLOPY_PATH = "/var/home/a/code/scallop/etc/scallopy"
+_ENV_VAR = "SELFPLAY_SCALLOPY_PATH"
+
+
+def _default_scallopy_path() -> str | None:
+    """Scallopy build directory, from the environment, or ``None`` if unset."""
+    return os.environ.get(_ENV_VAR) or None
 
 
 class ScallopUnavailable(Exception):
@@ -92,7 +101,9 @@ class ScallopReasoner:
     :class:`ScallopUnavailable` at construction time when scallopy is absent.
     """
 
-    def __init__(self, search_path: str | None = _SCALLOPY_PATH) -> None:
+    def __init__(self, search_path: str | None = None) -> None:
+        if search_path is None:
+            search_path = _default_scallopy_path()
         scallopy = _import_scallopy(search_path)
         self._scallopy = scallopy
         self._rows: list[tuple[object, ...]] = []
@@ -130,12 +141,20 @@ class ScallopReasoner:
 
 
 
-def _import_scallopy(search_path: str | None = _SCALLOPY_PATH):
-    """Import scallopy, optionally trying a local build path. Raises ScallopUnavailable."""
+def _import_scallopy(search_path: str | None = None):
+    """Import scallopy, optionally trying a local build path. Raises ScallopUnavailable.
+
+    The configured build directory stays on ``sys.path`` once imported: that is
+    ordinary Python import semantics, and removing it would break the module's
+    own submodules. Consequence worth knowing — after a successful import the
+    module is cached in ``sys.modules``, so "unset the path" does not undo it
+    within the same process.
+    """
     try:
         return importlib.import_module("scallopy")
     except ImportError:
         pass
+
     if search_path and search_path not in sys.path:
         sys.path.insert(0, search_path)
     try:
@@ -144,7 +163,7 @@ def _import_scallopy(search_path: str | None = _SCALLOPY_PATH):
         raise ScallopUnavailable(f"scallopy not importable: {exc}") from exc
 
 
-def make_reasoner(prefer: str = "auto", scallopy_path: str | None = _SCALLOPY_PATH) -> Reasoner:
+def make_reasoner(prefer: str = "auto", scallopy_path: str | None = None) -> Reasoner:
     """Build a reasoner.
 
     Args:

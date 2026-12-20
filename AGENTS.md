@@ -33,22 +33,18 @@ surface, not a CLI demo.
 
 - Python 3.14, venv at `.venv`, managed with `uv`.
 - Install editable after pulling: `uv pip install --python .venv/bin/python -e . --no-deps`
-- **CUDA torch is installed and preferred** (`2.14.1+cu126`, RTX 4060 Ti sm_89).
-  `device="auto"` resolves CUDA -> MPS -> CPU and uses the GPU whenever torch can
-  see one. An earlier note here claimed CUDA was unaffordable; that was wrong —
-  it is ~2.1GB of downloads, not 15GB. `/var/home` sits at ~21-27G free, so
-  watch it, but GPU training works today.
-- To move to a CUDA build, uv treats `torch==2.16.0+cpu` as satisfying
-  `torch==2.16.0` and no-ops; you need
-  `uv pip install --reinstall --python .venv/bin/python torch --index-url https://download.pytorch.org/whl/cu126`.
+- `device="auto"` prefers accelerators in order CUDA, then MPS, then CPU, and
+  uses the GPU whenever torch can see one. A `+cpu` torch build on a GPU machine
+  warns instead of degrading silently.
 - Device tensors: domains build encodings on CPU. `_batch_predict` is the single
   place that crosses to the device and back, so a GPU run does not mix devices.
   Keep it that way; new device transfers outside that boundary reintroduce the
   bug this fixed.
-- scallopy is optional. Local cp314 build at
-  `/var/home/a/code/scallop/etc/scallopy`, imported lazily. Verified API surface
-  is exactly: `ScallopContext()`, `add_relation`, `add_facts`, `add_rule`, `run`,
-  `relation`. Verify against that tree before using anything else.
+- scallopy is optional and imported lazily from a local build; point
+  `make_reasoner(..., scallopy_path=...)` at your own tree, or leave it unset and
+  the pure-PyTorch reasoner is used. Verified API surface is exactly:
+  `ScallopContext()`, `add_relation`, `add_facts`, `add_rule`, `run`, `relation`.
+  Verify against that source before using anything else.
 - Note: CUDA and CPU RNG streams differ, so the same seed gives different games
   per device. Acceptance thresholds are pinned against CPU runs.
 
@@ -93,9 +89,9 @@ looked correct while the tree grew illegal children. The mask is defense in
 depth; `_expand` is the actual guarantee. Test
 `test_search_never_expands_illegal_children` pins it.
 
-## Known host gotcha
+## Known tooling gotcha
 
-Long test or build commands through the background terminal wrapper die with
-`open terminal failed: not a terminal`. Detach with
+Some agent harnesses run long commands through a wrapper that cannot allocate a
+tty and dies with `open terminal failed: not a terminal`. Detach instead:
 `systemd-run --user --unit=<name> --collect ... /bin/sh -c '... > /tmp/x.log 2>&1'`
-and read the log.
+and read the log afterwards.

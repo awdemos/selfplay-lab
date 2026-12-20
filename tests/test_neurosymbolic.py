@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
+
 import pytest
 
 import selfplay_lab.neurosymbolic as ns
@@ -78,22 +82,56 @@ def test_make_reasoner_rejects_unknown_preference() -> None:
         make_reasoner("tensorflow")
 
 
+def test_scallopy_path_comes_from_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The library must not hardcode a checkout location.
+
+    Checks both directions independent of whatever the ambient environment holds:
+    unset means no path to try, set means that directory is what gets searched.
+    """
+    monkeypatch.delenv("SELFPLAY_SCALLOPY_PATH", raising=False)
+    assert ns._default_scallopy_path() is None
+
+    monkeypatch.setenv("SELFPLAY_SCALLOPY_PATH", "/nonexistent/scallop-build")
+    assert ns._default_scallopy_path() == "/nonexistent/scallop-build"
+
+
+def test_unset_scallopy_path_degrades_to_torch() -> None:
+    """No configured build means 'auto' falls back rather than raising.
+
+    Runs in a subprocess: scallopy import is cached in ``sys.modules`` for the
+    life of a process, so clearing the variable here cannot undo an import the
+    rest of the suite already performed.
+    """
+    code = (
+        "import os; os.environ.pop('SELFPLAY_SCALLOPY_PATH', None);"
+        "from selfplay_lab.neurosymbolic import make_reasoner;"
+        "print(type(make_reasoner('auto')).__name__)"
+    )
+    out = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True
+    )
+    assert out.stdout.strip() == "TorchReasoner"
+
+
+_scallopy_path = os.environ.get("SELFPLAY_SCALLOPY_PATH")
+
 try:
-    _PROBE = ScallopReasoner()
+    _PROBE = ScallopReasoner(_scallopy_path)
     del _PROBE
     _SCALLOP_AVAILABLE = True
 except ScallopUnavailable:
     _SCALLOP_AVAILABLE = False
 
 _skip_without_scallop = pytest.mark.skipif(
-    not _SCALLOP_AVAILABLE, reason="scallopy not installed on this host"
+    not _SCALLOP_AVAILABLE,
+    reason="no scallopy build; set SELFPLAY_SCALLOPY_PATH to exercise the adapter",
 )
 
 
 @_skip_without_scallop
 def test_scallop_reasoner_uses_verified_api() -> None:
-    """Exercises only the scallopy calls verified against the local source."""
-    r = ScallopReasoner()
+    """Exercises only the scallopy calls verified against the source."""
+    r = ScallopReasoner(_scallopy_path)
     assert isinstance(r, Reasoner)
     r.observe([(1, 2), (3, 4)])
     score = r.query("supported")
@@ -104,6 +142,6 @@ def test_scallop_reasoner_uses_verified_api() -> None:
 
 @_skip_without_scallop
 def test_scallop_reasoner_ignores_non_integer_facts() -> None:
-    r = ScallopReasoner()
+    r = ScallopReasoner(_scallopy_path)
     r.observe([("a", "b"), (1, 2)])  # strings must not reach the int relation
     assert 0.0 <= r.query("supported") <= 1.0

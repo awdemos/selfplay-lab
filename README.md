@@ -37,14 +37,22 @@ degrading, so a training run never quietly spends hours on the wrong device.
 
 ## Neurosymbolic reasoning
 
-`make_reasoner("auto")` uses the local scallopy build when it is importable and
-falls back to a pure-PyTorch reasoner when it is not. scallopy is optional and
-imported lazily; nothing here requires it.
+`make_reasoner("auto")` uses scallopy when it is importable and falls back to a
+pure-PyTorch reasoner when it is not. scallopy is optional and imported lazily;
+nothing here requires it.
+
+Point it at a build with either the `scallopy_path=` argument or the
+`SELFPLAY_SCALLOPY_PATH` environment variable:
+
+```bash
+SELFPLAY_SCALLOPY_PATH=/path/to/scallop-build .venv/bin/python -m pytest -q
+```
+
+Without it the two scallopy adapter tests skip and the fallback path is what runs.
 
 ## Tests
 
 ```
-.venv/bin/python -m pytest -q
+.venv/bin/python -m pytest -q            # CPU/GPU agnostic, no network
+.venv/bin/python -m pytest -q -m "not slow"   # skip the training run
 ```
-
-CPU only, no GPU required, no network access.
