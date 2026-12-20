@@ -33,14 +33,24 @@ surface, not a CLI demo.
 
 - Python 3.14, venv at `.venv`, managed with `uv`.
 - Install editable after pulling: `uv pip install --python .venv/bin/python -e . --no-deps`
-- **CPU-only torch by decision.** CUDA torch is ~15GB unpacked (triton 2.2G,
-  cudnn 1.1G, cublas 918M, nccl 610M, cudart) against ~15G free on `/var/home`.
-  Do not attempt a CUDA install until disk is reclaimed; the code already supports
-  `device="cuda"` for when it is.
+- **CUDA torch is installed and preferred** (`2.14.1+cu126`, RTX 4060 Ti sm_89).
+  `device="auto"` resolves CUDA -> MPS -> CPU and uses the GPU whenever torch can
+  see one. An earlier note here claimed CUDA was unaffordable; that was wrong —
+  it is ~2.1GB of downloads, not 15GB. `/var/home` sits at ~21-27G free, so
+  watch it, but GPU training works today.
+- To move to a CUDA build, uv treats `torch==2.16.0+cpu` as satisfying
+  `torch==2.16.0` and no-ops; you need
+  `uv pip install --reinstall --python .venv/bin/python torch --index-url https://download.pytorch.org/whl/cu126`.
+- Device tensors: domains build encodings on CPU. `_batch_predict` is the single
+  place that crosses to the device and back, so a GPU run does not mix devices.
+  Keep it that way; new device transfers outside that boundary reintroduce the
+  bug this fixed.
 - scallopy is optional. Local cp314 build at
   `/var/home/a/code/scallop/etc/scallopy`, imported lazily. Verified API surface
   is exactly: `ScallopContext()`, `add_relation`, `add_facts`, `add_rule`, `run`,
   `relation`. Verify against that tree before using anything else.
+- Note: CUDA and CPU RNG streams differ, so the same seed gives different games
+  per device. Acceptance thresholds are pinned against CPU runs.
 
 ## Verification
 
