@@ -45,19 +45,19 @@ adapter with a pure-PyTorch fallback.
 ## Constraints
 
 - Python 3.14, PyTorch, pytest. `uv` for env management.
-- **Disk:** `/var/home` is 100% full (15G free). CUDA torch is ~15GB unpacked
-  (triton 2.2G, cudnn 1.1G, cublas 918M, nccl 610M, cudart). Therefore CPU-only
-  torch is installed now; CUDA is a later, opt-in step after disk reclamation.
-- scallopy exists locally at `/var/home/a/code/scallop/etc/scallopy` as a built
-  cp314 `.so`. API: `ScallopContext`, `add_relation`, `add_facts`, `add_rule`,
-  `run`, `relation`. It is imported lazily and is optional.
+- **Device:** torch is installed for whichever accelerator the host actually has.
+  An early size estimate wrongly ruled out the GPU path; measuring the real wheels
+  showed the CUDA build is modest, so it is installed and `device="auto"` prefers
+  it. See the Environment section of AGENTS.md.
+- scallopy is an optional local PyO3 build, located via `SELFPLAY_SCALLOPY_PATH`
+  or an explicit argument rather than a baked-in path. API: `ScallopContext`,
+  `add_relation`, `add_facts`, `add_rule`, `run`, `relation`. Imported lazily.
 - No third-party CDNs; no network calls at import or test time.
 
 ## Approaches
 
-1. **CUDA torch now (cp314, keep scallopy .so as-is).** Real GPU self-play
-   immediately. Rejected: needs ~15GB against 15G free. Would require reclaiming
-   disk first and would block all development until then.
+1. **CUDA torch now.** Real GPU self-play immediately. Initially set aside on an
+   over-estimated size; the measured cost is modest and it is installed now.
 2. **CPU-only torch 2.6 on Python 3.12.** Small install. Rejected: no cp314 CPU
    wheels exist, so it forces a Python downgrade and a scallopy `.so` rebuild,
    losing the working binding for a version pin with no upside.
@@ -65,9 +65,8 @@ adapter with a pure-PyTorch fallback.
    flag (`cpu`/`cuda`/`auto`). Develops and tests today on CPU; the CUDA training
    run is a later opt-in once disk is reclaimed. Costs one flag.
 
-Chosen: 3. It keeps the deliverable testable now instead of blocked on an 15GB
-install, and the Domain/algorithm split means the device never reaches the
-algorithm layer.
+Chosen: 3. It keeps the deliverable testable on any host regardless of GPU, and
+the Domain/algorithm split means the device never reaches the algorithm layer.
 
 ## The how (decided)
 

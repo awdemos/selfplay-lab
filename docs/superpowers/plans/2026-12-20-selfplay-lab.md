@@ -14,7 +14,7 @@
 
 - Python 3.14. Package name `selfplay_lab`, src layout at `src/selfplay_lab/`.
 - No `pass`, no `...`, no `NotImplementedError` stubs in committed code. Every committed function is complete and exercised by a test.
-- No invented library APIs. scallopy API is exactly: `ScallopContext()`, `ctx.add_relation(name, types)`, `ctx.add_facts(name, rows)`, `ctx.add_rule(text)`, `ctx.run()`, `ctx.relation(name)`. Anything beyond that must be verified against `/var/home/a/code/scallop/etc/scallopy/scallopy/` before use.
+- No invented library APIs. scallopy API is exactly: `ScallopContext()`, `ctx.add_relation(name, types)`, `ctx.add_facts(name, rows)`, `ctx.add_rule(text)`, `ctx.run()`, `ctx.relation(name)`. Anything beyond that must be verified against the configured scallopy source tree before use.
 - `mcts.py`, `model.py`, `replay.py`, `train.py` must not import anything from `games/` or `neurosymbolic.py`.
 - No `torch.cuda.is_available()` outside `train.py:resolve_device`.
 - No network access at import or test time. scallopy import is lazy and optional.
