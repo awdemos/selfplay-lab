@@ -2,11 +2,21 @@
 
 from __future__ import annotations
 
+import warnings
+
 import pytest
 import torch
 
+from selfplay_lab import train as train_mod
 from selfplay_lab.model import ResNet
-from selfplay_lab.train import TrainConfig, resolve_device, self_play
+from selfplay_lab.train import (
+    TrainConfig,
+    device_diagnostics,
+    preferred_device,
+    resolve_device,
+    self_play,
+    warn_on_fallback,
+)
 
 
 class _FlipDomain:
@@ -65,6 +75,76 @@ def test_resolve_device_cuda_works_when_available(monkeypatch: pytest.MonkeyPatc
 def test_resolve_device_rejects_unknown() -> None:
     with pytest.raises(ValueError, match="device"):
         resolve_device("tpu")
+
+
+def test_preferred_device_prefers_cuda_over_cpu(monkeypatch: pytest.MonkeyPatch) -> None:
+    """NVIDIA wins whenever torch can actually see it."""
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    assert preferred_device().type == "cuda"
+
+
+def test_preferred_device_falls_back_to_cpu(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    backends = getattr(torch, "backends", None)
+    mps = getattr(backends, "mps", None)
+    if mps is not None:
+        monkeypatch.setattr(mps, "is_available", lambda: False, raising=False)
+    assert preferred_device().type == "cpu"
+
+
+def test_auto_resolves_to_cuda_when_available(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    assert resolve_device("auto").type == "cuda"
+
+
+def test_warn_on_fallback_when_gpu_present_but_torch_blind(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The exact state of a +cpu torch build on an NVIDIA box.
+
+    This is the failure the warning exists for: the user asked for auto, got CPU,
+    and would otherwise never know why their run is slow.
+    """
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    monkeypatch.setattr(train_mod, "has_nvidia_driver", lambda: True)
+    with pytest.warns(UserWarning, match="NVIDIA GPU is present"):
+        assert warn_on_fallback("auto", torch.device("cpu")) is True
+
+
+def test_warn_on_fallback_silent_without_gpu(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(train_mod, "has_nvidia_driver", lambda: False)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert warn_on_fallback("auto", torch.device("cpu")) is False
+
+
+def test_warn_on_fallback_silent_when_explicit_cpu() -> None:
+    """Asking for cpu is a choice, not a fallback; no warning needed."""
+    assert warn_on_fallback("cpu", torch.device("cpu")) is False
+
+
+def test_device_diagnostics_mentions_driver_level_gpu(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    monkeypatch.setattr(train_mod, "has_nvidia_driver", lambda: True)
+    assert "NVIDIA GPU present at driver level" in device_diagnostics()
+
+
+def test_cuda_error_message_carries_diagnostics(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    monkeypatch.setattr(train_mod, "has_nvidia_driver", lambda: True)
+    with pytest.raises(RuntimeError, match="driver level"):
+        resolve_device("cuda")
+
+
+def test_self_play_warns_but_completes_on_cpu_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A GPU-present host still trains on CPU, it just says so."""
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    monkeypatch.setattr(train_mod, "has_nvidia_driver", lambda: True)
+    with pytest.warns(UserWarning, match="NVIDIA GPU is present"):
+        report = self_play(
+            _FlipDomain(), TrainConfig(iterations=1, simulations=4, batch_size=2, seed=0)
+        )
+    assert report.iterations_run == 1
 
 
 def test_self_play_runs_and_reports_history() -> None:

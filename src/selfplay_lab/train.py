@@ -12,6 +12,7 @@ which is the expensive failure mode, so it fails loudly.
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -25,31 +26,119 @@ from .model import ResNet
 from .neurosymbolic import Reasoner
 from .replay import ReplayBuffer
 
-__all__ = ["IterationStats", "TrainConfig", "TrainReport", "resolve_device", "self_play"]
+__all__ = [
+    "IterationStats",
+    "TrainConfig",
+    "TrainReport",
+    "device_diagnostics",
+    "has_nvidia_driver",
+    "preferred_device",
+    "resolve_device",
+    "self_play",
+    "warn_on_fallback",
+]
 
 
 def resolve_device(requested: str = "auto") -> torch.device:
     """Resolve a device string to a :class:`torch.device`.
 
+    Accelerators are preferred, in this order: CUDA, then MPS (Apple GPU), then
+    CPU. ``"auto"`` therefore uses a GPU whenever torch can see one and only
+    falls back to CPU when it genuinely cannot.
+
+    A fallback from ``"auto"`` is not silent: when an NVIDIA device is present at
+    the driver level but torch cannot use it (classically a ``+cpu`` torch build
+    on a GPU box), :func:`device_diagnostics` explains why, and ``warn_on_fallback``
+    surfaces it. Falling back quietly is how a short smoke test turns into hours
+    on the wrong device.
+
     Args:
-        requested: ``"auto"`` (cuda if present, else cpu), ``"cpu"``, or ``"cuda"``.
+        requested: ``"auto"`` (accelerators first, then cpu), ``"cpu"``, ``"cuda"``,
+            or ``"mps"``.
 
     Raises:
         ValueError: on an unrecognized string.
-        RuntimeError: when ``"cuda"`` is requested but no GPU is usable.
+        RuntimeError: when an explicit accelerator is requested but unusable.
     """
     if requested == "cpu":
         return torch.device("cpu")
     if requested == "cuda":
         if not torch.cuda.is_available():
             raise RuntimeError(
-                "device='cuda' requested but CUDA is unavailable on this host; "
-                "use device='auto' or device='cpu'"
+                "device='cuda' requested but CUDA is unavailable to this torch build: "
+                f"{device_diagnostics()}"
             )
         return torch.device("cuda")
+    if requested == "mps":
+        if not hasattr(torch.backends, "mps") or not torch.backends.mps.is_available():
+            raise RuntimeError("device='mps' requested but MPS is unavailable on this host")
+        return torch.device("mps")
     if requested == "auto":
-        return torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    raise ValueError(f"device must be 'auto', 'cpu', or 'cuda'; got {requested!r}")
+        return preferred_device()
+    raise ValueError(f"device must be 'auto', 'cpu', 'cuda', or 'mps'; got {requested!r}")
+
+
+def preferred_device() -> torch.device:
+    """Best available device: CUDA, then MPS, then CPU."""
+    if torch.cuda.is_available():
+        return torch.device("cuda")
+    backends = getattr(torch, "backends", None)
+    mps = getattr(backends, "mps", None)
+    if mps is not None and mps.is_available():
+        return torch.device("mps")
+    return torch.device("cpu")
+
+
+def has_nvidia_driver() -> bool:
+    """True when an NVIDIA GPU is visible to the driver, independent of torch.
+
+    Deliberately does not consult torch: a ``+cpu`` build reports no CUDA at all,
+    which is exactly the case where "is there a GPU here" needs another answer.
+    """
+    try:
+        import subprocess
+
+        out = subprocess.run(
+            ["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return out.returncode == 0 and bool(out.stdout.strip())
+
+
+def device_diagnostics() -> str:
+    """One-line explanation of what torch can see, for error messages and logs."""
+    build = "cpu" if getattr(torch.version, "cuda", None) in (None, "") else torch.version.cuda
+    if torch.cuda.is_available():
+        try:
+            name = torch.cuda.get_device_name(0)
+        except RuntimeError:  # pragma: no cover - defensive
+            name = "unknown"
+        return f"torch build cuda={build}, {torch.cuda.device_count()} device(s), first={name}"
+    if has_nvidia_driver():
+        return (
+            f"torch build cuda={build}: NVIDIA GPU present at driver level but "
+            "unusable by this torch build; install a CUDA-enabled torch"
+        )
+    return f"torch build cuda={build}, no NVIDIA device visible"
+
+
+def warn_on_fallback(requested: str, device: torch.device) -> bool:
+    """Emit a warning when ``"auto"`` landed on CPU despite an NVIDIA GPU.
+
+    Returns True when it warned, so tests can assert the warning happened.
+    """
+    if requested != "auto" or device.type != "cpu" or not has_nvidia_driver():
+        return False
+    warnings.warn(
+        f"Falling back to CPU although an NVIDIA GPU is present: {device_diagnostics()}",
+        stacklevel=3,
+    )
+    return True
 
 
 @dataclass
@@ -113,6 +202,7 @@ def self_play(
     """
     rng = _seed_all(config.seed)
     device = resolve_device(config.device)
+    warn_on_fallback(config.device, device)
 
     net = ResNet(
         observation_shape=domain.observation_shape(),
@@ -256,15 +346,22 @@ def _batch_predict(
     """Wrap ``net.predict`` so it accepts a single unbatched observation.
 
     ``search`` hands the predictor whatever ``domain.encode`` returns, and a
-    domain is free to return one observation rather than a batch. Adding the
-    batch dimension here keeps that freedom without every domain having to know
-    the network's input rank.
+    domain is free to return one observation rather than a batch. Two things are
+    normalized here, and both matter once a GPU is in play:
+
+    * the batch dimension is added when the observation is unbatched;
+    * the tensor is moved to ``device``, because domains build encodings on CPU.
+
+    The returned policy is moved back to CPU: the search tree and replay buffer
+    are plain python/CPU structures, and keeping device traffic at this single
+    boundary is what stops tensor/device mismatches from leaking inward.
     """
 
     def predict(observation: torch.Tensor) -> tuple[torch.Tensor, float]:
         if observation.dim() == observation_rank:
             observation = observation.unsqueeze(0)
-        return net.predict(observation.to(device))
+        policy, value = net.predict(observation.to(device))
+        return policy.detach().cpu(), value
 
     return predict
 

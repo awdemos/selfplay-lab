@@ -37,7 +37,9 @@ def _play_games(net: ResNet, games: int, seed: int) -> tuple[int, int, int]:
             to_move = game.to_play(state)
             if (to_move == 1) == net_is_player_one:
                 encoded = game.encode(state).unsqueeze(0)
-                policy, _ = net.predict(encoded)
+                # The trained net may live on an accelerator; feed it tensors
+                # on the same device it was built for.
+                policy, _ = net.predict(encoded.to(next(net.parameters()).device))
                 probs = policy[0]
                 masked = torch.zeros_like(probs)
                 for col in legal:
@@ -45,9 +47,17 @@ def _play_games(net: ResNet, games: int, seed: int) -> tuple[int, int, int]:
                 if float(masked.sum()) <= 0:
                     choice = legal[0]
                 else:
-                    choice = int(torch.multinomial(masked / masked.sum(), 1, generator=generator).item())
+                    dist = masked / masked.sum()
+                    if dist.is_cuda:
+                        choice = int(torch.multinomial(dist, 1).item())
+                    else:
+                        choice = int(
+                            torch.multinomial(dist, 1, generator=generator).item()
+                        )
             else:
-                choice = legal[int(torch.randint(len(legal), (1,), generator=generator).item())]
+                choice = legal[
+                    int(torch.randint(len(legal), (1,), generator=generator).item())
+                ]
             state, _reward, _was_terminal = game.step(state, choice)
 
         winner = game.winners(state)
