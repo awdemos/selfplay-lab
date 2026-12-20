@@ -12,11 +12,14 @@ from __future__ import annotations
 
 import torch
 
-from ..domain import State
-
-__all__ = ["ConnectFour"]
+__all__ = ["ConnectFour", "ConnectFourState"]
 
 _DIRECTIONS = ((0, 1), (1, 0), (1, 1), (1, -1))
+
+# Connect Four's state, as a concrete type. ``domain.State`` stays opaque to the
+# library on purpose, but this module owns the shape, so it can be precise here
+# and let type checkers see through it.
+ConnectFourState = tuple[tuple[int, ...], int]
 
 
 class ConnectFour:
@@ -40,14 +43,14 @@ class ConnectFour:
     def action_space(self) -> int:
         return self.cols
 
-    def initial_state(self) -> State:
+    def initial_state(self) -> ConnectFourState:
         return (tuple([0] * (self.rows * self.cols)), 1)
 
-    def legal_actions(self, state: State) -> frozenset[int]:
+    def legal_actions(self, state: ConnectFourState) -> frozenset[int]:
         cells, _ = state
         return frozenset(c for c in range(self.cols) if cells[(self.rows - 1) * self.cols + c] == 0)
 
-    def step(self, state: State, action: int) -> tuple[State, float, bool]:
+    def step(self, state: ConnectFourState, action: int) -> tuple[ConnectFourState, float, bool]:
         cells, to_move = state
         if not 0 <= action < self.cols:
             raise IndexError(f"column {action} out of range for {self.cols} columns")
@@ -58,20 +61,20 @@ class ConnectFour:
 
         board = list(cells)
         board[row * self.cols + action] = to_move
-        board = tuple(board)
+        next_cells = tuple(board)
 
-        winner = self.winners((board, to_move))
+        winner = self.winners((next_cells, to_move))
         if winner is not None:
             # Winner is 1 or 2; report the reward for the player who just moved.
             reward = 1.0 if winner == to_move else -1.0
-            return ((board, 3 - to_move), reward, True)
+            return ((next_cells, 3 - to_move), reward, True)
 
-        if 0 not in board:
-            return ((board, 3 - to_move), 0.0, True)
+        if 0 not in next_cells:
+            return ((next_cells, 3 - to_move), 0.0, True)
 
-        return ((board, 3 - to_move), 0.0, False)
+        return ((next_cells, 3 - to_move), 0.0, False)
 
-    def encode(self, state: State) -> torch.Tensor:
+    def encode(self, state: ConnectFourState) -> torch.Tensor:
         cells, to_move = state
         opponent = 3 - to_move
         grid = torch.zeros((2, self.rows, self.cols), dtype=torch.float32)
@@ -83,12 +86,12 @@ class ConnectFour:
                 grid[1, row, col] = 1.0
         return grid
 
-    def to_play(self, state: State) -> int:
+    def to_play(self, state: ConnectFourState) -> int:
         return state[1]
 
     # --- Game rules (exported for tests, not part of the protocol) -------
 
-    def winners(self, state: State) -> int | None:
+    def winners(self, state: ConnectFourState) -> int | None:
         """``1``/``2`` for a winner, ``0`` for a full board, ``None`` if ongoing."""
         cells, _ = state
         for row in range(self.rows):

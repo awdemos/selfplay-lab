@@ -6,6 +6,6 @@ never requires touching the search, model, replay, or training layers.
 
 from __future__ import annotations
 
-from .connect_four import ConnectFour
+from .connect_four import ConnectFour, ConnectFourState
 
-__all__ = ["ConnectFour"]
+__all__ = ["ConnectFour", "ConnectFourState"]
