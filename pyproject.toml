@@ -3,6 +3,8 @@ name = "selfplay-lab"
 version = "0.1.0"
 description = "Reusable AlphaZero/MuZero-style self-play RL library"
 requires-python = ">=3.14"
+license = "LicenseRef-MITNCOAI-1.0"
+license-files = ["LICENSE"]
 dependencies = ["torch", "numpy"]
 
 [dependency-groups]

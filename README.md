@@ -56,3 +56,7 @@ Without it the two scallopy adapter tests skip and the fallback path is what run
 .venv/bin/python -m pytest -q            # CPU/GPU agnostic, no network
 .venv/bin/python -m pytest -q -m "not slow"   # skip the training run
 ```
+
+## License
+
+MIT + NO CLAUDE + NO OPENAI License (MITNCOAI-1.0). See [LICENSE](LICENSE).
