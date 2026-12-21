@@ -190,3 +190,126 @@ def test_dirichlet_noise_is_bounded() -> None:
     )
     # With noise disabled, priors are untouched: probs track visit counts.
     assert torch.allclose(result.action_probs, result.visited / result.visited.sum(), atol=1e-6)
+
+
+class _ScriptedReasoner:
+    """Reasoner whose per-action scores are scripted, for bias tests.
+
+    Satisfies the ``mcts.PriorBias`` protocol structurally: mcts must not
+    import neurosymbolic, and this proves the seam works from the outside.
+    """
+
+    def __init__(self, scores: dict[str, float]) -> None:
+        self._scores = scores
+        self.observed: list[list[tuple[object, ...]]] = []
+        self.queried: list[str] = []
+
+    def observe(self, facts: list[tuple[object, ...]]) -> None:
+        self.observed.append(list(facts))
+
+    def query(self, goal: str) -> float:
+        self.queried.append(goal)
+        return self._scores.get(goal, 0.5)
+
+    def reset(self) -> None:
+        self.observed.clear()
+
+
+def test_reasoner_biases_priors_toward_high_score_actions() -> None:
+    """A reasoner that likes action 2 must move the search toward action 2.
+
+    Priors are equal and noise is off, so any shift in the visit distribution
+    comes from the reasoner alone. This is the mutation-sensitive assertion:
+    dropping the bias multiply in ``_expand`` fails it.
+    """
+    reasoner = _ScriptedReasoner({"action:0": 0.0, "action:1": 0.5, "action:2": 1.0})
+    result = search(
+        _TinyDomain(),
+        object(),
+        _flat([1.0, 1.0, 1.0]),
+        simulations=64,
+        dirichlet_eps=0.0,
+        rng=np.random.default_rng(0),
+        reasoner=reasoner,
+        bias_strength=0.9,
+    )
+    assert result.root.children[2].prior > result.root.children[0].prior
+    assert float(result.action_probs[2]) > float(result.action_probs[0])
+
+
+def test_neutral_reasoner_is_a_noop() -> None:
+    """query == 0.5 everywhere must leave the prior distribution untouched.
+
+    Otherwise every wired-in reasoner would silently reshape search even with
+    no opinion, and 'optional' would be a lie.
+    """
+    neutral = _ScriptedReasoner({})
+    with_bias = search(
+        _TinyDomain(), object(), _flat([1.0, 1.0, 1.0]), simulations=32,
+        dirichlet_eps=0.0, rng=np.random.default_rng(0), reasoner=neutral,
+    )
+    without = search(
+        _TinyDomain(), object(), _flat([1.0, 1.0, 1.0]), simulations=32,
+        dirichlet_eps=0.0, rng=np.random.default_rng(0),
+    )
+    assert torch.allclose(with_bias.action_probs, without.action_probs, atol=1e-6)
+
+
+def test_reasoner_receives_position_facts_and_is_queried_per_action() -> None:
+    """The seam is exercised, not just tolerated: observe gets facts, query
+    gets one goal per legal action, and the goal names the action."""
+    reasoner = _ScriptedReasoner({})
+    search(
+        _TinyDomain(legal=frozenset({0, 2})),
+        object(),
+        _flat([1.0, 1.0, 1.0]),
+        simulations=4,
+        dirichlet_eps=0.0,
+        rng=np.random.default_rng(0),
+        reasoner=reasoner,
+    )
+    assert reasoner.observed, "reasoner was never observed"
+    assert all(isinstance(f, tuple) for facts in reasoner.observed for f in facts)
+    assert "action:0" in reasoner.queried and "action:2" in reasoner.queried
+    assert "action:1" not in reasoner.queried  # illegal action never queried
+
+
+def test_reasoner_bias_scales_priors_proportionally() -> None:
+    """Pin the bias formula's shape, not just its direction.
+
+    A reasoner scoring action 0 at 0.0 and action 2 at 1.0 with strength 0.5
+    must produce child priors in ratio 0.75:1.25 before renormalization.
+    Direction-only assertions survive wrong formulas (e.g. score instead of
+    1 + strength*(score-0.5)); ratios do not.
+    """
+    reasoner = _ScriptedReasoner({"action:0": 0.0, "action:2": 1.0})
+    result = search(
+        _TinyDomain(legal=frozenset({0, 2})),
+        object(),
+        _flat([1.0, 1.0, 1.0]),
+        simulations=1,
+        dirichlet_eps=0.0,
+        rng=np.random.default_rng(0),
+        reasoner=reasoner,
+        bias_strength=0.5,
+    )
+    p0, p2 = result.root.children[0].prior, result.root.children[2].prior
+    assert p0 == pytest.approx(0.75 / 2.0, rel=1e-6)
+    assert p2 == pytest.approx(1.25 / 2.0, rel=1e-6)
+
+
+def test_reasoner_bias_never_revives_illegal_actions() -> None:
+    """A reasoner that loves an illegal action must not make it legal."""
+    reasoner = _ScriptedReasoner({"action:1": 1.0})
+    result = search(
+        _TinyDomain(legal=frozenset({0, 2})),
+        object(),
+        _flat([1.0, 1.0, 1.0]),
+        simulations=16,
+        dirichlet_eps=0.0,
+        rng=np.random.default_rng(0),
+        reasoner=reasoner,
+        bias_strength=0.9,
+    )
+    assert sorted(result.root.children.keys()) == [0, 2]
+    assert float(result.action_probs[1]) == 0.0

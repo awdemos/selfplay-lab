@@ -12,7 +12,12 @@ from typing import Protocol, runtime_checkable
 
 import torch
 
-__all__ = ["ActionSpaceError", "Domain", "State"]
+__all__ = ["ActionSpaceError", "Domain", "Fact", "State"]
+
+#: One ground fact handed to a reasoner: a tuple of scalars, e.g. ``(3, 1000)``.
+#: Shared by the search (which derives facts from encodings) and any
+#: ``Reasoner`` implementation, so the two signatures can never drift.
+Fact = tuple[object, ...]
 
 
 class State(Protocol):

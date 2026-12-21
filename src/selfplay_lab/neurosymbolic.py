@@ -22,6 +22,8 @@ from typing import Protocol, runtime_checkable
 
 import torch
 
+from .domain import Fact
+
 __all__ = ["Reasoner", "ScallopReasoner", "ScallopUnavailable", "TorchReasoner", "make_reasoner"]
 
 _ENV_VAR = "SELFPLAY_SCALLOPY_PATH"
@@ -45,7 +47,7 @@ class Reasoner(Protocol):
     either implementation to their own domain without learning either one.
     """
 
-    def observe(self, facts: list[tuple[object, ...]]) -> None:
+    def observe(self, facts: list[Fact]) -> None:
         """Add ground facts to the current knowledge base."""
 
     def query(self, goal: str) -> float:
@@ -65,12 +67,12 @@ class TorchReasoner:
 
     def __init__(self, width: int = 64, seed: int | None = None) -> None:
         self.width = width
-        self._facts: list[tuple[object, ...]] = []
+        self._facts: list[Fact] = []
         gen = torch.Generator().manual_seed(seed) if seed is not None else None
         self._weights = torch.rand((width,), generator=gen) - 0.5
         self._bias = torch.zeros((1,))
 
-    def observe(self, facts: list[tuple[object, ...]]) -> None:
+    def observe(self, facts: list[Fact]) -> None:
         self._facts.extend(facts)
 
     def query(self, goal: str) -> float:
@@ -85,7 +87,7 @@ class TorchReasoner:
     def reset(self) -> None:
         self._facts.clear()
 
-    def _encode(self, fact: tuple[object, ...]) -> torch.Tensor:
+    def _encode(self, fact: Fact) -> torch.Tensor:
         vector = torch.zeros(self.width)
         for part in fact:
             digest = hash(repr(part)) % self.width
@@ -106,14 +108,16 @@ class ScallopReasoner:
             search_path = _default_scallopy_path()
         scallopy = _import_scallopy(search_path)
         self._scallopy = scallopy
-        self._rows: list[tuple[object, ...]] = []
+        self._rows: list[Fact] = []
         self._context = scallopy.ScallopContext()
         self._context.add_relation("observed", (int, int))
         self._context.add_rule("supported(a, b) = observed(a, b)")
 
-    def observe(self, facts: list[tuple[object, ...]]) -> None:
+    def observe(self, facts: list[Fact]) -> None:
         grounded: list[tuple[int, int]] = []
         for pair in facts:
+            if len(pair) != 2:
+                continue
             a, b = pair
             if isinstance(a, int) and not isinstance(a, bool) and isinstance(b, int) and not isinstance(b, bool):
                 grounded.append((a, b))

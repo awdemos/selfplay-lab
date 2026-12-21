@@ -156,6 +156,8 @@ class TrainConfig:
     blocks: int = 2
     buffer_capacity: int = 10_000
     games_per_iteration: int = 4
+    reasoner_bias: float = 0.5
+    """How strongly a wired-in reasoner biases search priors (0 disables)."""
 
 
 @dataclass
@@ -226,6 +228,8 @@ def self_play(
     best_mean_value = float("-inf")
 
     for iteration in range(config.iterations):
+        if reasoner is not None:
+            reasoner.reset()
         games, targets = _generate(
             domain, net, config, rng, device, reasoner, buffer, observation_rank
         )
@@ -284,8 +288,6 @@ def _generate(
                 break
 
             encoded = domain.encode(state)
-            if reasoner is not None:
-                reasoner.observe([(domain.name(), len(legal))])
 
             # search calls net_predict with domain.encode(state), which is a
             # single unbatched observation, so the predictor adds the batch dim
@@ -297,6 +299,8 @@ def _generate(
                 simulations=config.simulations,
                 c_puct=config.c_puct,
                 rng=rng,
+                reasoner=reasoner,
+                bias_strength=config.reasoner_bias,
             )
             probs = result.action_probs.to(device)
 
@@ -317,9 +321,6 @@ def _generate(
                 targets.append(final)
                 games += 1
                 break
-
-        if reasoner is not None:
-            reasoner.reset()
 
     return games, targets
 

@@ -28,12 +28,15 @@ opposite shape: a stable core with a single seam.
 - **Self-play training.** The engine generates its own data by playing itself,
   so there is no dataset to collect and no labels to buy.
 - **Neurosymbolic reasoning chains, built in.** A `Reasoner` sits beside the
-  network: the domain feeds it ground facts each position, it answers symbolic
-  queries in `[0, 1]`, and the training loop wires it in without knowing what
-  any fact means. The seam is where symbolic structure, rules, invariants, and
-  derived facts enter a search that sampling alone can never discover. It
-  uses [scallopy](https://github.com/scallopy/scallopy) (differentiable logic)
-  when present and a learned PyTorch readout when not, behind one protocol.
+  network and inside the search: every expanded node feeds its position to
+  the reasoner as ground facts, and each candidate action's prior is biased
+  by the reasoner's `query` score before the tree commits a single visit.
+  Rules, invariants, and derived facts can therefore steer which moves the
+  search even considers, structure that sampling alone can never discover.
+  It uses [scallopy](https://github.com/scallopy/scallopy) (differentiable
+  logic) when present and a learned PyTorch readout when not, behind one
+  protocol. A neutral reasoner (score 0.5) is a provable no-op, so wiring one
+  in never distorts search by accident.
 - **Yours end to end.** No CLI, no bundled game, no telemetry. A library with
   a small surface: `Domain`, `search`, `ResNet`, `MuZeroNet`, `ReplayBuffer`,
   `Reasoner`, `self_play`.

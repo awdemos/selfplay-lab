@@ -184,3 +184,39 @@ def test_value_target_matches_winner_perspective() -> None:
         _FlipDomain(), TrainConfig(iterations=1, simulations=6, batch_size=2, seed=0)
     )
     assert report.history[0].mean_value == pytest.approx(-1.0, abs=1e-6)
+
+
+class _SpyReasoner:
+    """Records everything the training loop hands it, answers nothing."""
+
+    def __init__(self) -> None:
+        self.observed: list[list[tuple[object, ...]]] = []
+        self.queried: list[str] = []
+
+    def observe(self, facts: list[tuple[object, ...]]) -> None:
+        self.observed.append(list(facts))
+
+    def query(self, goal: str) -> float:
+        self.queried.append(goal)
+        return 0.5
+
+    def reset(self) -> None:
+        self.observed.clear()
+
+
+def test_self_play_wires_reasoner_into_search() -> None:
+    """The README claim, pinned: a supplied reasoner actually steers search.
+
+    Dropping ``reasoner=reasoner`` from the ``search`` call in ``_generate``
+    fails this: the spy is only observed and queried if the search consults it.
+    """
+    spy = _SpyReasoner()
+    report = self_play(
+        _FlipDomain(),
+        TrainConfig(iterations=1, simulations=4, batch_size=2, seed=0),
+        reasoner=spy,
+    )
+    assert report.iterations_run == 1
+    assert spy.observed, "search never fed the reasoner a position"
+    assert spy.queried, "search never asked the reasoner about an action"
+    assert all(goal.startswith("action:") for goal in spy.queried)
