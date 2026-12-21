@@ -1,9 +1,44 @@
 # selfplay-lab
 
-Reusable AlphaZero/MuZero-style self-play reinforcement learning in Python and
-PyTorch. The domain is always yours: implement the `Domain` protocol and hand it
-to the training loop. Search, network, replay, and training contain no game
-knowledge.
+A general-purpose AlphaZero/MuZero-style self-play engine for Python and PyTorch.
+It is not a game library and not a collection of demos: it is the learning
+machine itself, and the game is whatever you hand it.
+
+Implement one protocol, the `Domain`, and the engine will teach itself to play
+your zero-sum problem: search, network, replay, and the training loop contain no
+game knowledge. Point it at Connect Four to watch it work, then point it at
+inventory rebalancing, scheduling, resource allocation, or your own
+multi-agent system. If your problem has a state, legal moves, and a winner,
+this engine applies.
+
+![self-play demo: an untrained net wanders, a trained net sharpens, and search finds a forced win](docs/demo.gif)
+
+*Real engine output, captured from a live self-play run: untrained weights
+first, then 25 self-play iterations later. Left: the board. Right: the
+search's own visit counts and policy per column. Every number in the video
+comes from this repository's code, not a mock.*
+
+## Why this exists
+
+Most "AlphaZero implementations" are tied to one game. This one is the
+opposite shape: a stable core with a single seam.
+
+- **Generic search.** PUCT MCTS over any `Domain`: action space, legal moves,
+  encoding, and step are all you provide.
+- **Self-play training.** The engine generates its own data by playing itself,
+  so there is no dataset to collect and no labels to buy.
+- **Neurosymbolic reasoning chains, built in.** A `Reasoner` sits beside the
+  network: the domain feeds it ground facts each position, it answers symbolic
+  queries in `[0, 1]`, and the training loop wires it in without knowing what
+  any fact means. The seam is where symbolic structure, rules, invariants, and
+  derived facts enter a search that sampling alone can never discover. It
+  uses [scallopy](https://github.com/scallopy/scallopy) (differentiable logic)
+  when present and a learned PyTorch readout when not, behind one protocol.
+- **Yours end to end.** No CLI, no bundled game, no telemetry. A library with
+  a small surface: `Domain`, `search`, `ResNet`, `MuZeroNet`, `ReplayBuffer`,
+  `Reasoner`, `self_play`.
+
+## Sixty seconds
 
 ```python
 import torch
@@ -16,6 +51,40 @@ report = train.self_play(
 )
 policy, value = report.final_best_net.predict(torch.zeros(1, 2, 6, 7))
 ```
+
+Bring your own domain by implementing the protocol:
+
+```python
+class MyDomain:
+    def name(self) -> str: ...
+    def observation_shape(self) -> tuple[int, ...]: ...
+    def action_space(self) -> int: ...
+    def initial_state(self): ...
+    def legal_actions(self, state) -> frozenset[int]: ...
+    def step(self, state, action): ...       # (next_state, reward_for_mover, terminal)
+    def encode(self, state) -> torch.Tensor: ...
+    def to_play(self, state) -> int: ...
+```
+
+`step` returns the reward **for the player who just moved**; the search
+negates per ply, so you never think about perspective again downstream.
+
+## What it is good for
+
+- **Zero-sum games and puzzles** where you want a strong player without
+  hand-engineered evaluation: Connect Four (included, small enough to verify
+  optimality), tic-tac-toe variants, any two-player perfect-information game
+  you can encode.
+- **Combinatorial optimization recast as a game**: allocation, scheduling,
+  routing, budget splits. One side proposes, the other constrains; the value
+  head learns what good looks like for your objective.
+- **Adversarial testing and red-teaming**: self-play against your own
+  defenses, or a generated opponent for a system you are hardening.
+- **Multi-agent dynamics**: the loop is symmetric in the players, so you can
+  drive it from your own MAS instead of a fixed rule set.
+- **Neurosymbolic research**: the `Reasoner` seam is a place to test how
+  symbolic structure changes what search finds, with the neural side held
+  fixed.
 
 ## Layout
 
