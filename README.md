@@ -1,47 +1,32 @@
 # selfplay-lab
 
-A general-purpose AlphaZero/MuZero-style self-play engine for Python and PyTorch.
-It is not a game library and not a collection of demos: it is the learning
-machine itself, and the game is whatever you hand it.
+A Python and PyTorch library for AlphaZero/MuZero-style self-play training. You implement one protocol, the `Domain`, and the engine supplies the search, the policy/value network, the replay buffer, and the training loop. Current version is 0.1.0.
 
-Implement one protocol, the `Domain`, and the engine will teach itself to play
-your zero-sum problem: search, network, replay, and the training loop contain no
-game knowledge. Point it at Connect Four to watch it work, then point it at
-inventory rebalancing, scheduling, resource allocation, or your own
-multi-agent system. If your problem has a state, legal moves, and a winner,
-this engine applies.
+![self-play demo captured from a run of this repository](docs/demo.gif)
 
-![self-play demo: an untrained net wanders, a trained net sharpens, and search finds a forced win](docs/demo.gif)
+The image above is a capture of a self-play run in this repository: an untrained network on the left of each frame and a trained one on the right, with the search's visit counts and policy per column. A copy of the same capture is at `docs/demo.mp4`.
 
-*Real engine output, captured from a live self-play run: untrained weights
-first, then 25 self-play iterations later. Left: the board. Right: the
-search's own visit counts and policy per column. Every number in the video
-comes from this repository's code, not a mock.*
+## What it does
 
-## Why this exists
+The core contains no game knowledge. Everything domain specific arrives through the `Domain` protocol: action space, legal moves, state encoding, and the step function.
 
-Most "AlphaZero implementations" are tied to one game. This one is the
-opposite shape: a stable core with a single seam.
+- **Generic search.** Monte Carlo Tree Search (MCTS) using the PUCT rule (predictor upper confidence trees for trees), which balances visiting well-rated moves against trying untried ones.
+- **Self-play training.** The engine generates its own data by playing itself, so there is no dataset to collect and no labels to produce by hand.
+- **Policy and value networks.** A residual trunk that predicts both the next move and who is likely to win from the position. `model.py` also carries MuZero-style heads (dynamics in the latent space rather than on the raw state).
+- **Optional symbolic reasoner.** "Neurosymbolic" here means a symbolic reasoner working alongside the neural network. A `Reasoner` receives every expanded node as ground facts, and its `query` score biases the prior of each candidate action before the tree commits visits. A neutral reasoner returns a constant score, so it leaves the priors unchanged.
+- **Small surface.** `Domain`, `search`, `ResNet`, `MuZeroNet`, `ReplayBuffer`, `Reasoner`, `self_play`. No CLI, no telemetry.
 
-- **Generic search.** PUCT MCTS over any `Domain`: action space, legal moves,
-  encoding, and step are all you provide.
-- **Self-play training.** The engine generates its own data by playing itself,
-  so there is no dataset to collect and no labels to buy.
-- **Neurosymbolic reasoning chains, built in.** A `Reasoner` sits beside the
-  network and inside the search: every expanded node feeds its position to
-  the reasoner as ground facts, and each candidate action's prior is biased
-  by the reasoner's `query` score before the tree commits a single visit.
-  Rules, invariants, and derived facts can therefore steer which moves the
-  search even considers, structure that sampling alone can never discover.
-  It uses [scallopy](https://github.com/scallopy/scallopy) (differentiable
-  logic) when present and a learned PyTorch readout when not, behind one
-  protocol. A neutral reasoner (score 0.5) is a provable no-op, so wiring one
-  in never distorts search by accident.
-- **Yours end to end.** No CLI, no bundled game, no telemetry. A library with
-  a small surface: `Domain`, `search`, `ResNet`, `MuZeroNet`, `ReplayBuffer`,
-  `Reasoner`, `self_play`.
+## Requirements and setup
 
-## Sixty seconds
+Python 3.14 or newer. The runtime dependencies are `torch` and `numpy`; the development group adds `pytest`, `ruff`, and `mypy`.
+
+```bash
+python -m venv .venv
+.venv/bin/python -m pip install -e .
+.venv/bin/python -m pip install pytest ruff mypy
+```
+
+## Quickstart
 
 ```python
 import torch
@@ -69,25 +54,14 @@ class MyDomain:
     def to_play(self, state) -> int: ...
 ```
 
-`step` returns the reward **for the player who just moved**; the search
-negates per ply, so you never think about perspective again downstream.
+`step` returns the reward for the player who just moved. The search negates it per ply, so you do not have to track perspective downstream.
 
-## What it is good for
+## Example use cases
 
-- **Zero-sum games and puzzles** where you want a strong player without
-  hand-engineered evaluation: Connect Four (included, small enough to verify
-  optimality), tic-tac-toe variants, any two-player perfect-information game
-  you can encode.
-- **Combinatorial optimization recast as a game**: allocation, scheduling,
-  routing, budget splits. One side proposes, the other constrains; the value
-  head learns what good looks like for your objective.
-- **Adversarial testing and red-teaming**: self-play against your own
-  defenses, or a generated opponent for a system you are hardening.
-- **Multi-agent dynamics**: the loop is symmetric in the players, so you can
-  drive it from your own MAS instead of a fixed rule set.
-- **Neurosymbolic research**: the `Reasoner` seam is a place to test how
-  symbolic structure changes what search finds, with the neural side held
-  fixed.
+The requirement is a two-player zero-sum domain with a state, legal moves, an encoding, and a terminal reward. Two examples that fit:
+
+- Two-player perfect-information games, such as the Connect Four reference domain in `src/selfplay_lab/games/connect_four.py`, which the tests use.
+- Combinatorial problems recast as a game, where one side proposes and the other constrains, and the value head learns the objective.
 
 ## Layout
 
@@ -103,32 +77,31 @@ negates per ply, so you never think about perspective again downstream.
 
 ## Device
 
-`TrainConfig(device=...)` takes `"auto"`, `"cpu"`, or `"cuda"`. `"auto"` uses
-CUDA when available. `"cuda"` on a CPU-only host raises instead of silently
-degrading, so a training run never quietly spends hours on the wrong device.
+`TrainConfig(device=...)` takes `"auto"`, `"cpu"`, or `"cuda"`. `"auto"` uses CUDA when available. `"cuda"` on a CPU-only host raises instead of falling back, so a run does not quietly spend hours on the wrong device.
 
 ## Neurosymbolic reasoning
 
-`make_reasoner("auto")` uses scallopy when it is importable and falls back to a
-pure-PyTorch reasoner when it is not. scallopy is optional and imported lazily;
-nothing here requires it.
+`make_reasoner("auto")` uses scallopy when it is importable and falls back to a pure-PyTorch reasoner when it is not. scallopy is an optional third-party dependency and is imported lazily; nothing else requires it.
 
-Point it at a build with either the `scallopy_path=` argument or the
-`SELFPLAY_SCALLOPY_PATH` environment variable:
+Point it at a build with the `scallopy_path=` argument or the `SELFPLAY_SCALLOPY_PATH` environment variable. Both are optional:
 
 ```bash
 SELFPLAY_SCALLOPY_PATH=/path/to/scallop-build .venv/bin/python -m pytest -q
 ```
 
-Without it the two scallopy adapter tests skip and the fallback path is what runs.
+Without it, the scallopy adapter tests skip and the fallback path is what runs.
 
-## Tests
+## Tests and checks
 
+```bash
+.venv/bin/python -m pytest -q                  # CPU/GPU agnostic, no network
+.venv/bin/python -m pytest -q -m "not slow"    # skip the longer training run
+.venv/bin/python -m ruff check src tests       # lint, line length 100
+.venv/bin/python -m mypy                       # type check src/selfplay_lab
 ```
-.venv/bin/python -m pytest -q            # CPU/GPU agnostic, no network
-.venv/bin/python -m pytest -q -m "not slow"   # skip the training run
-```
+
+The `slow` marker is defined in `pyproject.toml` for tests that take longer than a second.
 
 ## License
 
-MIT + NO CLAUDE + NO OPENAI License (MITNCOAI-1.0). See [LICENSE](LICENSE).
+`LicenseRef-MITNCOAI-1.0`, as declared in `pyproject.toml`. See [LICENSE](LICENSE) for the terms.
