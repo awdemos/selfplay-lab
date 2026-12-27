@@ -1,12 +1,5 @@
 # selfplay-lab
 
-<!-- product-intro-video -->
-<a href="https://github.com/awdemos/selfplay-lab/releases/download/intro-video/awdemos-selfplay-lab-intro.mp4?v=3"><img src="https://github.com/awdemos/selfplay-lab/releases/download/intro-video/awdemos-selfplay-lab-preview.gif?v=3" alt="SelfPlay Lab intro video preview (click for full video with sound)" width="100%"></a>
-
-<p align="center"><a href="https://github.com/awdemos/selfplay-lab/releases/download/intro-video/awdemos-selfplay-lab-intro.mp4?v=3">Watch or download the intro video with sound (MP4)</a> | <a href="https://github.com/awdemos/selfplay-lab/releases/download/intro-video/awdemos-selfplay-lab-poster.jpg?v=3">Poster image</a></p>
-<!-- /product-intro-video -->
-
-
 A Python and PyTorch library for AlphaZero/MuZero-style self-play training. You implement one protocol, the `Domain`, and the engine supplies the search, the policy/value network, the replay buffer, and the training loop. Current version is 0.1.0.
 
 ![self-play demo captured from a run of this repository](docs/demo.gif)
