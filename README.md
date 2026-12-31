@@ -1,5 +1,7 @@
 # selfplay-lab
 
+[![Sponsor on GitHub](https://img.shields.io/badge/Sponsor-GitHub%20Sponsors-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/awdemos)
+
 A Python and PyTorch library for AlphaZero/MuZero-style self-play training. You implement one protocol, the `Domain`, and the engine supplies the search, the policy/value network, the replay buffer, and the training loop. Current version is 0.1.0.
 
 ![self-play demo captured from a run of this repository](docs/demo.gif)
